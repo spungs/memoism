@@ -7,6 +7,7 @@ import {
   SESSION_COOKIE_OPTS,
 } from "@/lib/auth/jwt";
 import { unauthorized } from "@/lib/auth/unauthorized";
+import { isSelfAuthenticatedApiPath } from "@/lib/http/api-v1";
 
 // 슬라이딩 세션: 남은 유효기간이 전체의 절반(15일) 이하이면 쿠키를 재발급한다.
 // Edge 런타임에서 실행되므로 jose(Edge-safe)만 사용 — DB 접근 없음.
@@ -23,9 +24,15 @@ export async function middleware(req: NextRequest) {
   const isApi = pathname.startsWith("/api/");
 
   // Vercel Cron 등 비대화형 엔드포인트는 세션 쿠키가 없다. /api/cron/* 는
-  // 미들웨어 인증을 우회하고 라우트 자체의 CRON_SECRET 검증에 맡긴다.
-  if (pathname.startsWith("/api/cron/")) {
-    return NextResponse.next();
+  // 라우트 자체의 CRON_SECRET, /api/v1/* 는 라우트의 API 토큰 검증에 맡긴다.
+  // 세션을 확인하지 않으므로 x-user-* 헤더는 걷어내기만 한다 — 클라이언트가 심은 값이
+  // getSession()까지 가지 않게. 그래도 이 경로의 라우트는 getSession()을 쓰지 않는다.
+  if (isSelfAuthenticatedApiPath(pathname)) {
+    const h = new Headers(req.headers);
+    h.delete("x-user-id");
+    h.delete("x-user-email");
+    h.delete("x-user-token-version");
+    return NextResponse.next({ request: { headers: h } });
   }
 
   const token = req.cookies.get(SESSION_COOKIE)?.value;

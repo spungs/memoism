@@ -12,6 +12,8 @@ import { ThemeToggle } from "@/components/settings/theme-toggle";
 import { PageHeader } from "@/components/layout/page-header";
 import { BackButton } from "@/components/nav/back-button";
 import { IOSSwitch } from "@/components/ui/ios-switch";
+import { ApiTokenSection } from "@/components/settings/api-token-section";
+import type { ApiTokenListItem } from "@/lib/api-token/schemas";
 import { deviceTimeZone, todayKeyInZone } from "@/lib/tz";
 
 const APP_VERSION = "v0.1.0";
@@ -89,9 +91,11 @@ interface SettingsViewProps {
   googleNotice?: string;
   usage?: { tier: string; used: number; limit: number } | null;
   photoVisionOptIn?: boolean | null;
+  /** null이면 외부 연결 섹션을 숨긴다(허용 목록 밖 계정). */
+  apiTokens: ApiTokenListItem[] | null;
 }
 
-export function SettingsView({ email, googleLinked, hasPassword, googleNotice, usage, photoVisionOptIn }: SettingsViewProps) {
+export function SettingsView({ email, googleLinked, hasPassword, googleNotice, usage, photoVisionOptIn, apiTokens }: SettingsViewProps) {
   const router = useRouter();
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [logoutLoading, setLogoutLoading] = useState(false);
@@ -308,6 +312,8 @@ export function SettingsView({ email, googleLinked, hasPassword, googleNotice, u
           </p>
         )}
       </div>
+
+      {apiTokens !== null && <ApiTokenSection initialTokens={apiTokens} />}
 
       {/* 구독 그룹 — 요금제 배지 + 오늘 AI 사용량 (읽기전용) */}
       {usage && (

@@ -3,6 +3,8 @@ import { getSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { SettingsView } from "@/components/settings/settings-view";
 import { todayUsage } from "@/lib/ai/usage";
+import { isApiTokenAllowed } from "@/lib/api-token/allowlist";
+import { listApiTokens } from "@/lib/api-token/queries";
 
 const GOOGLE_NOTICES: Record<string, string> = {
   linked: "구글 계정이 연결되었어요.",
@@ -33,6 +35,10 @@ export default async function SettingsPage({
     ? await todayUsage(session.userId, character.subscriptionStatus, character.plan)
     : null;
 
+  const apiTokens = isApiTokenAllowed(session.email)
+    ? await listApiTokens(session.userId)
+    : null;
+
   const { google } = await searchParams;
   const googleNotice = google ? GOOGLE_NOTICES[google] : undefined;
 
@@ -46,6 +52,7 @@ export default async function SettingsPage({
         usage ? { tier: usage.tier, used: usage.used, limit: usage.limit } : null
       }
       photoVisionOptIn={character?.photoVisionOptIn ?? null}
+      apiTokens={apiTokens}
     />
   );
 }

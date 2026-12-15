@@ -11,6 +11,7 @@ import {
   updateFragmentAction,
 } from "@/lib/diary/fragment-actions";
 import { safeAction } from "@/lib/safe-action";
+import { fragmentStampLabel } from "@/lib/diary/fragment-stamp";
 
 export type TimelineFragment = {
   id: string;
@@ -18,16 +19,6 @@ export type TimelineFragment = {
   content: string | null;
   createdAt: Date;
 };
-
-/** 시각 라벨 (12:31). 보는 기기 시간대 — 여행 중엔 현지 시각, 돌아오면 한국 시각. */
-function timeLabel(d: Date, timeZone: string): string {
-  return d.toLocaleTimeString("ko-KR", {
-    timeZone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
 
 const ACTION_BUTTON: React.CSSProperties = {
   border: "none",
@@ -152,9 +143,10 @@ export function FragmentTimeline({
                     fontSize: "var(--text-xs)",
                     color: "var(--fg-placeholder)",
                     paddingTop: 2,
+                    whiteSpace: "nowrap",
                   }}
                 >
-                  {timeLabel(f.createdAt, timeZone)}
+                  {fragmentStampLabel(f.createdAt, diaryDateKey, timeZone)}
                 </span>
 
                 {isEditing ? (

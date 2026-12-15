@@ -59,14 +59,49 @@ model User {
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
 
-  character         Character?
-  persona           UserPersona?
-  diaries           Diary[]
-  chatMessages      ChatMessage[]
-  usageLogs         UsageLog[]
-  pushSubscriptions PushSubscription[]
+  character          Character?
+  persona            UserPersona?
+  diaries            Diary[]
+  chatMessages       ChatMessage[]
+  usageLogs          UsageLog[]
+  pushSubscriptions  PushSubscription[]
+  apiTokens          ApiToken[]
+  apiIdempotencyKeys ApiIdempotencyKey[]
 
   @@map("users")
+}
+
+// ApiToken — 외부 앱(피클 등)이 일기 API를 부를 때 쓰는 개인 API 토큰. 해시만 저장.
+//   스펙: docs/superpowers/specs/2026-12-15-pickle-diary-api-design.md
+model ApiToken {
+  id         String    @id @default(uuid())
+  userId     String    @map("user_id")
+  name       String
+  tokenHash  String    @unique @map("token_hash")
+  prefix     String
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastUsedAt DateTime? @map("last_used_at")
+  revokedAt  DateTime? @map("revoked_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("api_tokens")
+}
+
+// ApiIdempotencyKey — 외부 API 재시도 시 같은 응답을 돌려주기 위한 멱등 키.
+//   스펙: docs/superpowers/specs/2026-12-15-pickle-diary-api-design.md
+model ApiIdempotencyKey {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  key       String
+  response  Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@map("api_idempotency_keys")
 }
 
 // UserPersona — AI 본문 생성의 톤·길이·말투 결정.

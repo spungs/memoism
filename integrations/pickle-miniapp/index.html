@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>메모이즘 일기</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 24px; max-width: 480px; }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  label { display: block; font-size: 14px; margin: 12px 0 4px; }
+  input { width: 100%; box-sizing: border-box; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; }
+  button { margin-top: 12px; padding: 10px 16px; font-size: 16px; border: 0; border-radius: 8px; background: #6A4BD4; color: #fff; }
+  button.secondary { background: #eee; color: #222; }
+  #status { margin-top: 20px; font-size: 14px; color: #444; }
+  #msg { margin-top: 8px; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>메모이즘 일기 연결</h1>
+<label for="baseUrl">메모이즘 주소</label>
+<input id="baseUrl" type="url" placeholder="https://<메모이즘 주소>">
+<label for="token">토큰</label>
+<input id="token" type="password" placeholder="mem_...">
+<button id="connect">연결</button>
+<div id="status"></div>
+<button id="retry" class="secondary">다시 보내기</button>
+<div id="msg"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  return r.json();
+}
+function describe(e) {
+  const r = e.result || {};
+  const head = e.dateKey + " 일기: ";
+  if (r.error) return head + r.error;
+  return head + "저장했어요" + (r.url ? " " + r.url : "");
+}
+function showRetried(list) {
+  return (list || []).map(describe).join("\n");
+}
+async function refresh() {
+  const s = await (await fetch("/api/status")).json();
+  $("status").textContent = (s.connected ? "연결됨" : "연결 안 됨") + " · 보내지 못한 저장 " + s.pending + "건";
+}
+$("connect").onclick = async () => {
+  const r = await post("/api/setup", { baseUrl: $("baseUrl").value, token: $("token").value });
+  $("msg").textContent = r.ok ? "연결했어요" : (r.error || "연결하지 못했어요");
+  if (r.ok) $("token").value = "";
+  refresh();
+};
+$("retry").onclick = async () => {
+  const r = await post("/api/retry");
+  $("msg").textContent = r.error || (showRetried(r.retried) + "\n다시 보냈어요 · 남은 건 " + r.pending + "건").trim();
+  refresh();
+};
+$("msg").style.whiteSpace = "pre-line";
+refresh().then(async () => {
+  const r = await post("/api/retry");
+  const text = showRetried(r.retried);
+  if (text) $("msg").textContent = text;
+  refresh();
+});
+</script>
+</body>
+</html>
