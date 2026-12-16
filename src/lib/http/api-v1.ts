@@ -7,6 +7,7 @@ export type ApiErrorCode =
   | "UNAUTHORIZED"
   | "DIARY_EXISTS"
   | "DIARY_CHANGED"
+  | "NOTHING_TO_REVERT"
   | "STORAGE_FULL"
   | "IMAGE_REJECTED"
   | "INTERNAL";

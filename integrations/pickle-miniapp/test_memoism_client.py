@@ -108,6 +108,17 @@ class SaveTest(ClientTestBase):
         self.assertEqual(field(op.calls[0]["body"], "title"), "제목")
         self.assertEqual(op.calls[0]["timeout"], 30)
 
+    def test_revert_is_one_request_with_base_version(self):
+        op = FakeOpener([{"ok": True, "result": "reverted"}])
+        r = self.client(op).save(
+            "2026-12-16", "revert", "", "", [], "2026-12-16T07:50:00.123Z"
+        )
+        self.assertEqual(r["result"], "reverted")
+        self.assertEqual(len(op.calls), 1)
+        self.assertEqual(field(op.calls[0]["body"], "mode"), "revert")
+        self.assertEqual(field(op.calls[0]["body"], "baseUpdatedAt"), "2026-12-16T07:50:00.123Z")
+        self.assertEqual(photo_count(op.calls[0]["body"]), 0)
+
     def test_save_splits_photos_into_append(self):
         op = FakeOpener([{"ok": True}, {"ok": True}])
         c = self.client(op)
@@ -148,7 +159,7 @@ class SaveTest(ClientTestBase):
         self.assertEqual(len(self.outbox.pending()), 1)
 
     def test_4xx_returns_server_error_and_not_queued(self):
-        body = {"code": "DIARY_EXISTS", "error": "이미 이 날 일기가 있어요. 합쳐서 다시 쓸까요, 메모로 덧붙일까요?"}
+        body = {"code": "DIARY_EXISTS", "error": "이미 이 날 일기가 있어요. 읽어 와서 합쳐 다시 쓸게요."}
         op = FakeOpener([http_error(409, body)])
         r = self.client(op).save("2026-12-15", "create", "t", "c", [])
         self.assertEqual(r, body)

@@ -71,7 +71,7 @@ describe("parseSaveForm", () => {
     const r = parseSaveForm(form({ title: "   " }), now);
     expect(r.ok).toBe(true);
     if (r.ok) {
-      expect(decideSave(r.input, { hasContent: false, updatedAt: now })).toEqual({
+      expect(decideSave(r.input, { hasContent: false, hasPreviousContent: false, updatedAt: now })).toEqual({
         kind: "invalid",
         error: "일기 제목이 필요해요. 제목을 지어서 다시 보내주세요",
       });
@@ -85,8 +85,13 @@ describe("parseSaveForm", () => {
     });
   });
 
+  it("mode=revert 통과", () => {
+    const r = parseSaveForm(form({ mode: "revert", title: "", content: "" }), now);
+    expect(r.ok && r.input.mode).toBe("revert");
+  });
+
   it("mode 누락·오류는 거부", () => {
-    const msg = "저장 방식(mode)은 create, replace, append 중 하나여야 해요";
+    const msg = "저장 방식(mode)은 create, replace, append, revert 중 하나여야 해요";
     expect(parseSaveForm(form({ mode: "overwrite" }), now)).toEqual({ ok: false, error: msg });
     expect(parseSaveForm(form({ mode: null }), now)).toEqual({ ok: false, error: msg });
   });
@@ -112,7 +117,7 @@ describe("parseSaveForm", () => {
       form({ mode: "replace", baseUpdatedAt: "2026-12-15T22:20:11.123+09:00" }),
       now,
     );
-    expect(r.ok && decideSave(r.input, { hasContent: true, updatedAt })).toEqual({
+    expect(r.ok && decideSave(r.input, { hasContent: true, hasPreviousContent: false, updatedAt })).toEqual({
       kind: "replace-body",
     });
   });

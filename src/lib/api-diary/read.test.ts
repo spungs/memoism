@@ -22,6 +22,7 @@ const diary = (over: Partial<Diary> = {}): Diary => ({
   source: "manual",
   updatedAt: new Date("2026-12-15T13:20:11.123Z"),
   _count: { images: 2 },
+  previousContent: null,
   fragments: [],
   ...over,
 });
@@ -106,5 +107,12 @@ describe("toApiDiaryRead", () => {
     const r = toApiDiaryRead("2026-12-15", diary(), O);
     expect(r.exists && r.hasContent).toBe(true);
     expect(r.exists && r.notes).toEqual([]);
+  });
+
+  it("canRevert는 직전 본문(previousContent)이 있을 때만 true", () => {
+    const no = toApiDiaryRead("2026-12-15", diary(), O);
+    const yes = toApiDiaryRead("2026-12-15", diary({ previousContent: "옛 본문" }), O);
+    expect(no.exists && no.canRevert).toBe(false);
+    expect(yes.exists && yes.canRevert).toBe(true);
   });
 });

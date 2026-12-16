@@ -234,7 +234,7 @@ describe("saveDiaryFromApi (로컬 DB)", () => {
     expect(out).toMatchObject({
       status: 409,
       code: "DIARY_EXISTS",
-      error: "이미 이 날 일기가 있어요. 합쳐서 다시 쓸까요, 메모로 덧붙일까요?",
+      error: "이미 이 날 일기가 있어요. 읽어 와서 합쳐 다시 쓸게요.",
       extra: { title: "피클 제목" },
     });
     expect(hoisted.saved.length).toBe(savedBefore);
@@ -260,24 +260,34 @@ describe("saveDiaryFromApi (로컬 DB)", () => {
     expect(d.updatedAt.getTime()).toBe(before.updatedAt.getTime());
   });
 
-  it("append 글 → 제목을 첫 줄로 넣은 메모 조각 하나, 본문 그대로", async () => {
+  it("append 글 → 400, 메모 조각을 만들지 않고 업로드도 안 함", async () => {
     const out = await saveDiaryFromApi(
       userId,
       input({ dateKey: D2, mode: "create", title: "둘째 날", content: "둘째 날 본문" }),
       ORIGIN,
     );
     expect(out.status).toBe(200);
+    const savedBefore = hoisted.saved.length;
     const app = await saveDiaryFromApi(
       userId,
-      input({ dateKey: D2, mode: "append", title: "저녁", content: "떡볶이 먹었다" }),
+      input({ dateKey: D2, mode: "append", title: "저녁", content: "떡볶이 먹었다", photos: [photo(300)] }),
       ORIGIN,
     );
-    expect(app).toMatchObject({ status: 200, body: { result: "appended", imageCount: 0 } });
+    expect(app).toEqual({
+      status: 400,
+      code: "INVALID_INPUT",
+      error: "글은 덧붙일 수 없어요. 그날 일기를 읽어 와서 합쳐 다시 써 주세요",
+    });
+    expect(hoisted.saved.length).toBe(savedBefore);
     const d = await diaryOn(D2);
     expect(d.content).toBe("둘째 날 본문");
-    expect(d.fragments.map((f) => [f.kind, f.content, f.foldedAt])).toEqual([
-      ["text", "저녁\n떡볶이 먹었다", null],
-    ]);
+    expect(d.fragments).toHaveLength(0);
+    expect(d.images).toHaveLength(0);
+
+    // (v)가 쓰는 "다른 일기의 메모" — 메이로 남긴 조각처럼 직접 만든다.
+    await prisma.diaryFragment.create({
+      data: { diaryId: d.id, kind: "text", content: "저녁\n떡볶이 먹었다" },
+    });
   });
 
   it("(iii-a) 옛 버전으로 replace + 사진 → 409 DIARY_CHANGED, 업로드 전에 거절", async () => {
@@ -379,6 +389,46 @@ describe("saveDiaryFromApi (로컬 DB)", () => {
     const again = await saveDiaryFromApi(userId, req, ORIGIN);
     expect(again).toEqual(out);
     expect((await diaryOn(D3)).previousContent).toBe("직접 쓴 본문");
+  });
+
+  it("revert: (v)의 합치기를 되돌림 → 본문 맞바꿈, 접힌 메모 다시 살아남, canRevert / 옛 버전·직전 본문 없음은 409", async () => {
+    const r = await readDiaryForApi(userId, D3, ORIGIN);
+    expect(r.exists && r.canRevert).toBe(true);
+    if (!r.exists) return;
+
+    // 옛 버전 → DIARY_CHANGED, 아무것도 안 바뀜
+    const stale = await saveDiaryFromApi(
+      userId,
+      input({ dateKey: D3, mode: "revert", baseUpdatedAt: new Date(Date.parse(r.updatedAt) - 1) }),
+      ORIGIN,
+    );
+    expect(stale).toMatchObject({ status: 409, code: "DIARY_CHANGED" });
+    expect((await diaryOn(D3)).content).toBe("직접 쓴 본문 + 점심엔 국수");
+
+    const out = await saveDiaryFromApi(
+      userId,
+      input({ dateKey: D3, mode: "revert", title: "되돌린 제목", baseUpdatedAt: new Date(r.updatedAt) }),
+      ORIGIN,
+    );
+    expect(out).toMatchObject({ status: 200, body: { result: "reverted" } });
+    const d = await diaryOn(D3);
+    expect(d.content).toBe("직접 쓴 본문");
+    expect(d.previousContent).toBe("직접 쓴 본문 + 점심엔 국수");
+    expect(d.title).toBe("되돌린 제목");
+    // (v)에서 접힌 "점심엔 국수" 메모가 다시 안 합쳐진 메모로
+    const after = await readDiaryForApi(userId, D3, ORIGIN);
+    expect(after.exists && after.notes.map((n) => n.text)).toEqual(["점심엔 국수"]);
+
+    // 직전 본문이 없는 일기(D2: create만 함) → NOTHING_TO_REVERT
+    const r2 = await readDiaryForApi(userId, D2, ORIGIN);
+    if (!r2.exists) throw new Error("D2 없음");
+    expect(r2.canRevert).toBe(false);
+    const none = await saveDiaryFromApi(
+      userId,
+      input({ dateKey: D2, mode: "revert", baseUpdatedAt: new Date(r2.updatedAt) }),
+      ORIGIN,
+    );
+    expect(none).toEqual({ status: 409, code: "NOTHING_TO_REVERT", error: "되돌릴 이전 내용이 없어요" });
   });
 
   it("빈 날 create 제목 없음 → 400, 업로드 없음", async () => {

@@ -4,7 +4,7 @@ import { latestPossibleTodayKey } from "@/lib/diary/kst";
 import { MAX_DIARY_TITLE_LENGTH } from "@/lib/diary/schemas";
 import { MAX_IMAGES_PER_REQUEST } from "@/lib/diary/limits";
 
-export type SaveMode = "create" | "replace" | "append";
+export type SaveMode = "create" | "replace" | "append" | "revert";
 
 export type SaveInput = {
   dateKey: string;
@@ -40,7 +40,7 @@ export function parseApiMonth(
   return { ok: true, year: Number(raw.slice(0, 4)), month: Number(raw.slice(5)), monthKey: raw };
 }
 
-const modeSchema = z.enum(["create", "replace", "append"]);
+const modeSchema = z.enum(["create", "replace", "append", "revert"]);
 const idempotencyKeySchema = z.string().min(1).max(100);
 const foldNoteIdsSchema = z.array(z.string()).max(MAX_FOLD_NOTE_IDS);
 
@@ -56,7 +56,7 @@ export function parseSaveForm(form: FormData, now: Date): Result<{ input: SaveIn
 
   const mode = modeSchema.safeParse(form.get("mode"));
   if (!mode.success) {
-    return { ok: false, error: "저장 방식(mode)은 create, replace, append 중 하나여야 해요" };
+    return { ok: false, error: "저장 방식(mode)은 create, replace, append, revert 중 하나여야 해요" };
   }
 
   const idem = idempotencyKeySchema.safeParse(form.get("idempotencyKey"));
