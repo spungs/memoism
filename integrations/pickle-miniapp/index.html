@@ -13,23 +13,69 @@
   button.secondary { background: #eee; color: #222; }
   #status { margin-top: 20px; font-size: 14px; color: #444; }
   #msg { margin-top: 8px; font-size: 14px; }
+  .bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .bar h1 { margin: 0; }
+  .nav { background: none; color: #6A4BD4; margin: 0; padding: 4px 10px; font-size: 20px; }
+  .item { padding: 10px 0; border-bottom: 1px solid #eee; cursor: pointer; }
+  .item .row { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; }
+  .item .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .item .p { font-size: 13px; color: #666; margin-top: 2px; min-height: 1em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .empty, .err { color: #666; font-size: 14px; padding: 16px 0; }
+  .err { color: #b3261e; }
+  .link { background: none; color: #6A4BD4; padding: 0; margin: 16px 0 0; font-size: 14px; }
+  .photos { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 12px; }
+  .photos img { height: 160px; border-radius: 8px; cursor: pointer; flex: none; }
+  .body { white-space: pre-line; font-size: 15px; line-height: 1.5; margin: 8px 0; }
+  .note { font-size: 14px; color: #444; margin: 6px 0; white-space: pre-line; }
+  .note b { color: #888; font-weight: 400; }
+  #detail h2 { font-size: 18px; margin: 8px 0; }
+  a { color: #6A4BD4; }
 </style>
 </head>
 <body>
-<h1>메모이즘 일기 연결</h1>
-<label for="baseUrl">메모이즘 주소</label>
-<input id="baseUrl" type="url" placeholder="https://<메모이즘 주소>">
-<label for="token">토큰</label>
-<input id="token" type="password" placeholder="mem_...">
-<button id="connect">연결</button>
-<div id="status"></div>
-<button id="retry" class="secondary">다시 보내기</button>
-<div id="msg"></div>
+<div id="list" hidden>
+  <div class="bar"><button class="nav" id="prev" aria-label="이전 달">‹</button><h1 id="monthLabel"></h1><button class="nav" id="next" aria-label="다음 달">›</button></div>
+  <div id="items"></div>
+  <button class="link" id="openSettings"></button>
+  <div id="listMsg" class="note"></div>
+</div>
+<div id="detail" hidden>
+  <div class="bar"><button class="nav" id="back" style="font-size:16px">‹ 목록</button><span id="detailDate"></span></div>
+  <div id="detailBody"></div>
+</div>
+<div id="settings" hidden>
+  <div class="bar"><button class="nav" id="settingsBack" style="font-size:16px">‹ 목록</button></div>
+  <h1>메모이즘 일기 연결</h1>
+  <label for="baseUrl">메모이즘 주소</label>
+  <input id="baseUrl" type="url" placeholder="https://<메모이즘 주소>">
+  <label for="token">토큰</label>
+  <input id="token" type="password" placeholder="mem_...">
+  <button id="connect">연결</button>
+  <div id="status"></div>
+  <button id="retry" class="secondary">다시 보내기</button>
+  <div id="msg"></div>
+</div>
 <script>
 const $ = (id) => document.getElementById(id);
+const DAYS = ["일", "월", "화", "수", "목", "금", "토"];
+let connected = false, pending = 0, month = null, startNote = "";
+// 화면 이동마다 올리는 요청 번호. 늦게 온 응답은 번호가 달라서 그리지 않는다.
+let nav = 0;
 async function post(path, body) {
-  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-  return r.json();
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    return await r.json();
+  } catch (e) {
+    return { error: "서버에 연결하지 못했어요" };
+  }
+}
+async function get(path) {
+  try {
+    const r = await fetch(path);
+    return await r.json();
+  } catch (e) {
+    return { error: "서버에 연결하지 못했어요" };
+  }
 }
 function describe(e) {
   const r = e.result || {};
@@ -40,10 +86,124 @@ function describe(e) {
 function showRetried(list) {
   return (list || []).map(describe).join("\n");
 }
-async function refresh() {
-  const s = await (await fetch("/api/status")).json();
-  $("status").textContent = (s.connected ? "연결됨" : "연결 안 됨") + " · 보내지 못한 저장 " + s.pending + "건";
+function show(name) {
+  for (const v of ["list", "detail", "settings"]) $(v).hidden = v !== name;
 }
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function todayMonth() {
+  const d = new Date();
+  return { y: d.getFullYear(), m: d.getMonth() + 1 };
+}
+function monthKey() {
+  return month.y + "-" + String(month.m).padStart(2, "0");
+}
+function dayLabel(dateKey) {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  return d + "일 (" + DAYS[new Date(y, m - 1, d).getDay()] + ")";
+}
+function longDate(dateKey) {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  return y + "년 " + m + "월 " + d + "일 (" + DAYS[new Date(y, m - 1, d).getDay()] + ")";
+}
+function pad(n) { return String(n).padStart(2, "0"); }
+function noteTime(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  return pad(d.getMonth() + 1) + "/" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+}
+async function refresh() {
+  const s = await get("/api/status");
+  if (s.error) throw new Error(s.error);
+  connected = !!s.connected;
+  pending = s.pending || 0;
+  $("status").textContent = (connected ? "연결됨" : "연결 안 됨") + " · 보내지 못한 저장 " + pending + "건";
+  $("openSettings").textContent = "설정 · 보내지 못한 저장 " + pending + "건";
+}
+async function loadList() {
+  const my = ++nav;
+  show("list");
+  $("monthLabel").textContent = month.y + "년 " + month.m + "월";
+  $("listMsg").textContent = startNote;
+  startNote = "";
+  const box = $("items");
+  box.replaceChildren();
+  const key = monthKey();
+  const r = await get("/api/diaries?month=" + key);
+  if (my !== nav) return;
+  if (r.error) { box.appendChild(el("div", "err", r.error)); return; }
+  const list = (r.diaries || []).slice().sort((a, b) => (a.dateKey < b.dateKey ? 1 : -1));
+  if (!list.length) { box.appendChild(el("div", "empty", "이 달엔 일기가 없어요")); return; }
+  for (const d of list) {
+    const item = el("div", "item");
+    const row = el("div", "row");
+    row.appendChild(el("span", "", dayLabel(d.dateKey)));
+    row.appendChild(el("span", "t", d.title || ""));
+    if (d.imageCount > 0) row.appendChild(el("span", "", "📷" + d.imageCount));
+    item.appendChild(row);
+    item.appendChild(el("div", "p", d.preview || (d.imageCount > 0 ? "사진만 있어요" : "")));
+    item.onclick = () => openDetail(d.dateKey);
+    box.appendChild(item);
+  }
+}
+async function openDetail(dateKey, retried) {
+  const my = ++nav;
+  show("detail");
+  $("detailDate").textContent = longDate(dateKey);
+  const box = $("detailBody");
+  box.replaceChildren();
+  const r = await get("/api/diary/" + encodeURIComponent(dateKey));
+  if (my !== nav) return;
+  if (r.error) { box.appendChild(el("div", "err", r.error)); return; }
+  if (r.photos && r.photos.length) {
+    const strip = el("div", "photos");
+    let reloaded = !!retried;
+    for (const p of r.photos) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.src = p.url;
+      img.onclick = () => window.open(p.url);
+      img.onerror = () => {
+        if (reloaded || my !== nav) return;
+        reloaded = true;
+        openDetail(dateKey, true);
+      };
+      strip.appendChild(img);
+    }
+    box.appendChild(strip);
+  } else if (r.photosError) {
+    box.appendChild(el("div", "err", r.photosError));
+  }
+  if (r.title) box.appendChild(el("h2", "", r.title));
+  if (r.content) box.appendChild(el("div", "body", r.content));
+  for (const n of r.notes || []) {
+    const line = el("div", "note");
+    line.appendChild(el("b", "", "메모 · " + noteTime(n.createdAt) + " "));
+    line.appendChild(document.createTextNode(n.text));
+    box.appendChild(line);
+  }
+  if (r.url) {
+    const a = el("a", "", "메모이즘에서 열기 ↗");
+    a.href = r.url;
+    a.target = "_blank";
+    a.rel = "noopener";
+    box.appendChild(a);
+  }
+}
+function shiftMonth(delta) {
+  const i = month.y * 12 + (month.m - 1) + delta;
+  month = { y: Math.floor(i / 12), m: (i % 12) + 1 };
+  loadList();
+}
+$("prev").onclick = () => shiftMonth(-1);
+$("next").onclick = () => shiftMonth(1);
+$("back").onclick = () => loadList();
+$("openSettings").onclick = () => { nav++; show("settings"); };
+$("settingsBack").onclick = async () => { await refresh(); if (connected) loadList(); };
 $("connect").onclick = async () => {
   const r = await post("/api/setup", { baseUrl: $("baseUrl").value, token: $("token").value });
   $("msg").textContent = r.ok ? "연결했어요" : (r.error || "연결하지 못했어요");
@@ -56,12 +216,26 @@ $("retry").onclick = async () => {
   refresh();
 };
 $("msg").style.whiteSpace = "pre-line";
-refresh().then(async () => {
+$("listMsg").style.whiteSpace = "pre-line";
+month = todayMonth();
+(async () => {
+  try {
+    await refresh();
+  } catch (e) {
+    show("settings");
+    $("msg").textContent = "메모이즘 일기 서버에 연결하지 못했어요. 새로고침해 보세요";
+    return;
+  }
+  if (connected) loadList(); else show("settings");
+  if (!connected || !pending) return;
   const r = await post("/api/retry");
-  const text = showRetried(r.retried);
-  if (text) $("msg").textContent = text;
-  refresh();
-});
+  const note = r.error || showRetried(r.retried);
+  if (note) {
+    $("msg").textContent = note;
+    if ($("list").hidden) startNote = note; else $("listMsg").textContent = note;
+  }
+  try { await refresh(); } catch (e) {}
+})();
 </script>
 </body>
 </html>

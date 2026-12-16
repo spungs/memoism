@@ -30,6 +30,16 @@ export function parseApiDateKey(raw: string, now: Date): Result<{ dateKey: strin
   return { ok: true, dateKey: raw };
 }
 
+/** 월 목록 쿼리 month(YYYY-MM) 검증. 미래 달도 통과(빈 목록). */
+export function parseApiMonth(
+  raw: string | null,
+): Result<{ year: number; month: number; monthKey: string }> {
+  if (raw === null || !/^\d{4}-(0[1-9]|1[0-2])$/.test(raw)) {
+    return { ok: false, error: "month는 YYYY-MM 형식이어야 해요" };
+  }
+  return { ok: true, year: Number(raw.slice(0, 4)), month: Number(raw.slice(5)), monthKey: raw };
+}
+
 const modeSchema = z.enum(["create", "replace", "append"]);
 const idempotencyKeySchema = z.string().min(1).max(100);
 const foldNoteIdsSchema = z.array(z.string()).max(MAX_FOLD_NOTE_IDS);

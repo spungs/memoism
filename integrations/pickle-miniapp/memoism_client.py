@@ -13,6 +13,7 @@ import os
 import sqlite3
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -141,9 +142,9 @@ class MemoismClient:
     def _auth(self):
         return {"Authorization": f"Bearer {self.token}"}
 
-    def read(self, date_key):
+    def _get(self, path):
         req = urllib.request.Request(
-            f"{self.base_url}/api/v1/diaries/{date_key}",
+            f"{self.base_url}{path}",
             headers=self._auth(),
             method="GET",
         )
@@ -151,6 +152,15 @@ class MemoismClient:
         if status == "retry":
             return body or {"code": "NETWORK", "error": "메모이즘에 연결하지 못했어요"}
         return body
+
+    def read(self, date_key):
+        return self._get(f"/api/v1/diaries/{date_key}")
+
+    def list_month(self, month):
+        return self._get(f"/api/v1/diaries?month={urllib.parse.quote(month)}")
+
+    def photos(self, date_key):
+        return self._get(f"/api/v1/diaries/{urllib.parse.quote(date_key)}/photos")
 
     def _send(self, request):
         try:
@@ -276,3 +286,16 @@ class MemoismClient:
                         )
                     )
         return results
+
+
+def diary_detail(client, date_key):
+    """일기 본문에 그날 사진을 합친다. 사진을 못 가져와도 본문은 그대로 준다."""
+    read = client.read(date_key)
+    if "exists" not in read:
+        return read
+    if not read["exists"]:
+        return {**read, "photos": []}
+    p = client.photos(date_key)
+    if "photos" in p:
+        return {**read, "photos": p["photos"]}
+    return {**read, "photos": [], "photosError": p.get("error", "사진을 불러오지 못했어요")}

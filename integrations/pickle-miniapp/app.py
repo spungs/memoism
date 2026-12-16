@@ -7,7 +7,7 @@ import uuid
 
 from flask import Flask, jsonify, request, send_from_directory
 
-from memoism_client import MemoismClient, Outbox
+from memoism_client import MemoismClient, Outbox, diary_detail
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(HERE, "data")
@@ -76,6 +76,22 @@ def read():
     retried = client.retry_pending()
     body = request.get_json(silent=True) or {}
     return jsonify({**client.read(body.get("dateKey", "")), "retried": retried})
+
+
+@app.get("/api/diaries")
+def diaries():
+    client = make_client()
+    if client is None:
+        return not_connected()
+    return jsonify(client.list_month(request.args.get("month", "")))
+
+
+@app.get("/api/diary/<date_key>")
+def diary(date_key):
+    client = make_client()
+    if client is None:
+        return not_connected()
+    return jsonify(diary_detail(client, date_key))
 
 
 @app.post("/api/save")

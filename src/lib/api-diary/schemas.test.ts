@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseApiDateKey, parseSaveForm } from "./schemas";
+import { parseApiDateKey, parseApiMonth, parseSaveForm } from "./schemas";
 import { decideSave } from "./decide";
 
 const now = new Date("2026-12-15T03:00:00Z"); // KST 12/15 12:00
@@ -157,5 +157,14 @@ describe("parseSaveForm", () => {
     fd.append("photos", "not-a-file");
     const r = parseSaveForm(fd, now);
     expect(r.ok && r.input.photos).toHaveLength(1);
+  });
+});
+
+describe("parseApiMonth", () => {
+  it("YYYY-MM을 받는다", () => {
+    expect(parseApiMonth("2026-12")).toEqual({ ok: true, year: 2026, month: 12, monthKey: "2026-12" });
+  });
+  it.each(["2026-13", "2026-1", "", null, "2026-12-01"])("%s는 거절", (raw) => {
+    expect(parseApiMonth(raw)).toEqual({ ok: false, error: "month는 YYYY-MM 형식이어야 해요" });
   });
 });

@@ -18,7 +18,7 @@ export const ALLOWED_IMAGE_TYPES = [
 ] as const;
 
 const BUCKET = process.env.SUPABASE_STORAGE_BUCKET ?? "diary-images";
-const SIGNED_URL_TTL_SECONDS = 60 * 60; // 1h
+export const SIGNED_URL_TTL_SECONDS = 60 * 60; // 1h
 
 let _client: SupabaseClient | null = null;
 

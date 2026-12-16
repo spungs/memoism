@@ -6,7 +6,7 @@ import tempfile
 import unittest
 import urllib.error
 
-from memoism_client import MemoismClient, Outbox, chunk_photos
+from memoism_client import MemoismClient, Outbox, chunk_photos, diary_detail
 
 
 class FakeResponse:
@@ -331,6 +331,69 @@ class ReadTest(ClientTestBase):
         self.assertEqual(op.calls[0]["method"], "GET")
         self.assertEqual(op.calls[0]["url"], "https://m.example/api/v1/diaries/2026-12-15")
         self.assertEqual(op.calls[0]["auth"], "Bearer mem_x")
+
+
+class ListMonthTest(ClientTestBase):
+    def test_list_month_gets_month_with_bearer(self):
+        payload = {"month": "2026-12", "diaries": [{"dateKey": "2026-12-15"}]}
+        op = FakeOpener([payload])
+        r = self.client(op).list_month("2026-12")
+        self.assertEqual(r, payload)
+        self.assertEqual(op.calls[0]["method"], "GET")
+        self.assertEqual(op.calls[0]["url"], "https://m.example/api/v1/diaries?month=2026-12")
+        self.assertEqual(op.calls[0]["auth"], "Bearer mem_x")
+
+    def test_list_month_client_error_passthrough(self):
+        err = {"code": "INVALID_INPUT", "error": "month는 YYYY-MM 형식이어야 해요"}
+        r = self.client(FakeOpener([http_error(400, err)])).list_month("bad")
+        self.assertEqual(r, err)
+
+    def test_list_month_network_error(self):
+        r = self.client(FakeOpener([urllib.error.URLError("down")])).list_month("2026-12")
+        self.assertEqual(r["code"], "NETWORK")
+        self.assertEqual(self.outbox.pending(), [])
+
+    def test_photos_gets_date_photos(self):
+        payload = {"dateKey": "2026-12-15", "photos": []}
+        op = FakeOpener([payload])
+        r = self.client(op).photos("2026-12-15")
+        self.assertEqual(r, payload)
+        self.assertEqual(op.calls[0]["url"], "https://m.example/api/v1/diaries/2026-12-15/photos")
+        self.assertEqual(op.calls[0]["auth"], "Bearer mem_x")
+
+
+class DiaryDetailTest(ClientTestBase):
+    def test_merges_photos(self):
+        photos = [{"id": "a", "url": "https://s/a", "expiresAt": "x"}]
+        op = FakeOpener(
+            [{"dateKey": "2026-12-15", "exists": True, "content": "본문"},
+             {"dateKey": "2026-12-15", "photos": photos}]
+        )
+        r = diary_detail(self.client(op), "2026-12-15")
+        self.assertEqual(r["photos"], photos)
+        self.assertEqual(r["content"], "본문")
+
+    def test_photos_5xx_keeps_content(self):
+        op = FakeOpener(
+            [{"dateKey": "2026-12-15", "exists": True, "content": "본문"},
+             http_error(500, {"code": "INTERNAL", "error": "서버 오류"})]
+        )
+        r = diary_detail(self.client(op), "2026-12-15")
+        self.assertEqual(r["photos"], [])
+        self.assertEqual(r["content"], "본문")
+        self.assertEqual(r["photosError"], "서버 오류")
+
+    def test_not_exists_skips_photos(self):
+        op = FakeOpener([{"dateKey": "2026-12-15", "exists": False}])
+        r = diary_detail(self.client(op), "2026-12-15")
+        self.assertEqual(r["photos"], [])
+        self.assertEqual(len(op.calls), 1)
+
+    def test_read_error_returned_as_is(self):
+        op = FakeOpener([urllib.error.URLError("down")])
+        r = diary_detail(self.client(op), "2026-12-15")
+        self.assertEqual(r["code"], "NETWORK")
+        self.assertNotIn("photos", r)
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@
 #
 # 환경 변수
 #   BASE   서버 주소 (기본 http://localhost:3000)
-#   TOKEN  API 토큰. 없으면 .superpowers/sdd/2026-12-15-pickle-diary-api/local-token.txt
+#   TOKEN  API 토큰(필수)
 #   DATE   일기가 없는 과거 날짜(YYYY-MM-DD). 첫 인자로 줘도 된다. 기본값 없음.
 #   PHOTO  작은 jpg 경로(선택). 없으면 사진 단계는 사진 없이 보내고 사진 확인은 SKIP.
 #          13단계는 이 사진을 5장 보내므로 다섯 장 합이 4.5MB 미만이어야 한다.
@@ -14,17 +14,12 @@
 # 로컬 테스트 계정 토큰으로만 돌린다. 실계정·운영 주소에 쓰지 않는다. 토큰은 출력하지 않는다.
 set -u
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BASE="${BASE:-http://localhost:3000}"
-TOKEN_FILE="$ROOT/.superpowers/sdd/2026-12-15-pickle-diary-api/local-token.txt"
-if [ -z "${TOKEN:-}" ] && [ -f "$TOKEN_FILE" ]; then
-  TOKEN="$(tr -d '[:space:]' < "$TOKEN_FILE")"
-fi
 TOKEN="${TOKEN:-}"
 DATE="${1:-${DATE:-}}"
 PHOTO="${PHOTO:-}"
 
-if [ -z "$TOKEN" ]; then echo "TOKEN이 없어요 (환경 변수 또는 $TOKEN_FILE)"; exit 2; fi
+if [ -z "$TOKEN" ]; then echo "TOKEN 환경 변수가 필요해요"; exit 2; fi
 if [ -z "$DATE" ]; then echo "DATE가 필요해요: bash scripts/api-v1-smoke.sh YYYY-MM-DD"; exit 2; fi
 if [ -n "$PHOTO" ] && [ ! -f "$PHOTO" ]; then echo "PHOTO 파일이 없어요: $PHOTO"; exit 2; fi
 command -v jq >/dev/null || { echo "jq가 필요해요"; exit 2; }
@@ -163,6 +158,36 @@ STATUS="$(curl -s -o "$BODY" -w '%{http_code}' -X POST "$BASE/api/v1/diaries" \
   --form-string "dateKey=$DATE" --form-string "mode=create" --form-string "title=x" \
   --form-string "content=x" --form-string "idempotencyKey=$RUN-k8")"
 check 14 "Authorization 없이 POST → 401 UNAUTHORIZED" eq "$STATUS/$(j .code)" "401/UNAUTHORIZED"
+
+# 15. 월별 목록 — 이 날짜 항목 1개
+MONTH="${DATE:0:7}"
+STATUS="$(curl -s -o "$BODY" -w '%{http_code}' -H "Authorization: Bearer $TOKEN" \
+  "$BASE/api/v1/diaries?month=$MONTH")"
+check 15 "GET ?month=$MONTH → 200, diaries에 $DATE 1개" \
+  eq "$STATUS/$(jq -r --arg d "$DATE" '[.diaries[] | select(.dateKey == $d)] | length' "$BODY" 2>/dev/null)" "200/1"
+
+# 16. 잘못된 month → 400
+STATUS="$(curl -s -o "$BODY" -w '%{http_code}' -H "Authorization: Bearer $TOKEN" \
+  "$BASE/api/v1/diaries?month=2026-13")"
+check 16 "GET ?month=2026-13 → 400 INVALID_INPUT" eq "$STATUS/$(j .code)" "400/INVALID_INPUT"
+
+# 17. 그날 사진 주소
+STATUS="$(curl -s -o "$BODY" -w '%{http_code}' -H "Authorization: Bearer $TOKEN" \
+  "$BASE/api/v1/diaries/$DATE/photos")"
+if [ -n "$PHOTO" ]; then
+  get
+  IMG_COUNT="$(j .imageCount)"
+  STATUS="$(curl -s -o "$BODY" -w '%{http_code}' -H "Authorization: Bearer $TOKEN" \
+    "$BASE/api/v1/diaries/$DATE/photos")"
+  check 17 "GET photos → 200, photos 길이 == imageCount($IMG_COUNT)" \
+    eq "$STATUS/$(j '.photos | length')" "200/$IMG_COUNT"
+  FIRST_URL="$(j '.photos[0].url')"
+  IMG_STATUS="$(curl -s -o /dev/null -w '%{http_code}' "$FIRST_URL")"
+  check 17 "첫 사진 url → 200" eq "$IMG_STATUS" "200"
+else
+  check 17 "GET photos → 200, photos 길이 0 (PHOTO 없음)" eq "$STATUS/$(j '.photos | length')" "200/0"
+  skip "17 사진 url 받기"
+fi
 
 echo "diaryId=${DIARY_ID:-} url=$BASE/diary/${DIARY_ID:-}"
 if [ "$FAILS" -gt 0 ]; then echo "FAIL 총 $FAILS개"; exit 1; fi
