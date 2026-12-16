@@ -16,6 +16,8 @@ export type ApiDiaryRead =
       source: string;
       imageCount: number;
       updatedAt: string;
+      /** 직전 본문이 있어 mode=revert로 되돌릴 수 있는지. */
+      canRevert: boolean;
       url: string;
     };
 
@@ -25,6 +27,7 @@ type DiaryRow = {
   content: string;
   source: string;
   updatedAt: Date;
+  previousContent: string | null;
   _count: { images: number };
   fragments: {
     id: string;
@@ -72,6 +75,7 @@ export function toApiDiaryRead(
     source: diary.source,
     imageCount: diary._count.images,
     updatedAt: diary.updatedAt.toISOString(),
+    canRevert: diary.previousContent !== null,
     url: `${origin}/diary/${diary.id}`,
   };
 }
@@ -91,6 +95,7 @@ export async function readDiaryForApi(
       content: true,
       source: true,
       updatedAt: true,
+      previousContent: true,
       _count: { select: { images: true } },
       fragments: {
         select: { id: true, kind: true, content: true, createdAt: true, foldedAt: true },
