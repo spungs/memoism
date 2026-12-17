@@ -26,7 +26,7 @@ export type AutoGenerateInput = {
   userId: string;
   subscriptionStatus: SubscriptionStatus;
   plan: SubscriptionPlan;
-  photos: File[]; // 상한은 일기당 10장 고정(limits.ts), 이미 1024px로 클라 측 압축됨
+  photos: File[]; // 요청당 상한(limits.ts), 이미 1024px로 클라 측 압축됨
   exifs: ClientExif[];
   text?: string;
   /** 요청 기기의 시간대 — AI에게 주는 사진 촬영 시각을 현지로(해외여행). */

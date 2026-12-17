@@ -24,7 +24,8 @@ const nextConfig: NextConfig = {
     // Server Action 본문 기본 한도는 1MB라, 일기 편집에서 압축 사진(장당 ~1MB,
     // 최대 10장)을 직접 첨부해 저장하면 초과돼 요청이 거부됐다("저장 중 문제").
     // Vercel 함수 본문 천장(4.5MB) 아래로 올려 여러 장 첨부를 허용한다.
-    // (V2: 직접 저장 경로도 AI검토처럼 사진을 스토리지에 선업로드해 본문을 비우면 천장 자체를 우회)
+    // 2026-12-17부터 웹은 사진을 버킷에 직접 올리고 경로만 보내 이 한도에 걸리지 않는다
+    // (src/lib/storage/direct-upload.ts). 한도는 안전 마진으로 남겨 둔다.
     serverActions: { bodySizeLimit: "4mb" },
   },
   images: {

@@ -111,11 +111,111 @@ function validateMagicBytes(buf: Buffer, mime: string): boolean {
 }
 
 /**
+ * 브라우저가 서명된 주소로 버킷에 **이미 올린** 사진. 검증(`loadUploadedImages`)을
+ * 통과한 바이트를 들고 있어 File처럼 쓰인다(크기·AI 입력). `saveImage`는 다시 올리지
+ * 않고 경로만 돌려준다 — 그래서 사진을 받는 안쪽 로직(쿼터·행 넣기·보상 삭제)이
+ * 직접 업로드와 서버 업로드를 구분하지 않아도 된다.
+ */
+export class StagedPhoto extends File {
+  constructor(
+    bytes: Buffer,
+    type: string,
+    readonly storagePath: string,
+  ) {
+    super([new Uint8Array(bytes)], path.basename(storagePath), { type });
+  }
+}
+
+const EXT_BY_MIME: Record<(typeof ALLOWED_IMAGE_TYPES)[number], string> = {
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+  "image/heic": ".heic",
+  "image/heif": ".heif",
+};
+const MIME_BY_EXT = Object.fromEntries(
+  Object.entries(EXT_BY_MIME).map(([mime, ext]) => [ext, mime]),
+) as Record<string, (typeof ALLOWED_IMAGE_TYPES)[number]>;
+
+export function isAllowedImageType(
+  type: string,
+): type is (typeof ALLOWED_IMAGE_TYPES)[number] {
+  return (ALLOWED_IMAGE_TYPES as readonly string[]).includes(type);
+}
+
+/**
+ * 브라우저가 사진 한 장을 버킷에 직접 올릴 서명된 주소를 만든다(2시간 유효, 덮어쓰기 불가).
+ * 경로는 서버가 정한다 — 남의 폴더나 기존 파일을 가리킬 수 없다. 올리기만 하고 일기에
+ * 붙이지 않은 파일은 고아 GC가 지운다.
+ */
+export async function createUploadTarget(
+  ownerId: string,
+  type: (typeof ALLOWED_IMAGE_TYPES)[number],
+): Promise<{ path: string; signedUrl: string }> {
+  const storagePath = `${ownerId}/${randomUUID()}${EXT_BY_MIME[type]}`;
+  const { data, error } = await getClient()
+    .storage.from(BUCKET)
+    .createSignedUploadUrl(storagePath);
+  if (error || !data) {
+    throw new StorageError(`업로드 주소 발급 실패: ${error?.message}`);
+  }
+  return { path: storagePath, signedUrl: data.signedUrl };
+}
+
+const UPLOADED_PATH_RE =
+  /^[^/]+\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|heic|heif)$/;
+
+/**
+ * 브라우저가 직접 올린 사진을 받아 검증한다: 본인 폴더의 `createUploadTarget` 모양 경로,
+ * 10MB 이하, 실제 내용이 확장자 형식과 일치(서버 업로드의 magic byte 검사와 같은 기준).
+ * 파일 자체 문제는 `ImageRejectedError`, 없거나 못 읽으면 `StorageError`를 던진다.
+ * 거절된 파일은 지우지 않는다 — 일기에 안 붙었으니 고아 GC가 치운다.
+ */
+export async function loadUploadedImages(
+  ownerId: string,
+  storagePaths: string[],
+): Promise<StagedPhoto[]> {
+  for (const p of storagePaths) {
+    if (!p.startsWith(`${ownerId}/`) || !UPLOADED_PATH_RE.test(p)) {
+      throw new ImageRejectedError("사진 경로가 올바르지 않아요.");
+    }
+  }
+  const client = getClient();
+  return Promise.all(
+    storagePaths.map(async (p) => {
+      const { data, error } = await client.storage.from(BUCKET).download(p);
+      if (error || !data) {
+        throw new StorageError(`업로드된 사진을 찾지 못했어요: ${error?.message}`);
+      }
+      if (data.size > MAX_IMAGE_BYTES) {
+        throw new ImageRejectedError("이미지는 10MB 이하만 업로드할 수 있습니다.");
+      }
+      const mime = MIME_BY_EXT[path.extname(p)];
+      const buf = Buffer.from(await data.arrayBuffer());
+      if (!validateMagicBytes(buf, mime)) {
+        throw new ImageRejectedError(
+          "이미지 파일이 손상되었거나 형식이 일치하지 않아요.",
+        );
+      }
+      return new StagedPhoto(buf, mime, p);
+    }),
+  );
+}
+
+/**
  * Upload an image to the private Supabase Storage bucket.
  * Returns the storage path (e.g. "{ownerId}/{uuid}.jpg") for persistence
  * in DiaryImage.storagePath. Public URLs are issued via {@link getSignedUrl}.
+ *
+ * `StagedPhoto`는 이미 버킷에 있으므로 올리지 않고 그 경로를 돌려준다.
  */
 export async function saveImage(file: File, ownerId: string): Promise<string> {
+  if (file instanceof StagedPhoto) {
+    if (!file.storagePath.startsWith(`${ownerId}/`)) {
+      throw new ImageRejectedError("사진 경로가 올바르지 않아요.");
+    }
+    return file.storagePath;
+  }
   if (
     !ALLOWED_IMAGE_TYPES.includes(
       file.type as (typeof ALLOWED_IMAGE_TYPES)[number],

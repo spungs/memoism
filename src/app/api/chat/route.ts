@@ -12,6 +12,7 @@ import { handleCaptureMessage } from "@/lib/ai/capture";
 import { captureServer } from "@/lib/analytics/server";
 import { CHARACTER_NAME } from "@/lib/character/utils";
 import { MAX_IMAGES_PER_REQUEST } from "@/lib/diary/limits";
+import { claimUploadedPhotos } from "@/lib/storage/uploaded";
 import { kstDateKey } from "@/lib/diary/kst";
 import { getRequestTimeZone } from "@/lib/tz-server";
 import type { ClientExif } from "@/lib/diary/auto-generate";
@@ -284,9 +285,12 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json({ error: "잘못된 요청 형식" }, { status: 400 });
     }
     userMessage = String(form.get("message") ?? "").trim();
-    for (const f of form.getAll("photo")) {
-      if (f instanceof File && f.size > 0) photos.push(f);
+    // 사진은 브라우저가 버킷에 직접 올리고 경로만 보낸다(본문 4.5MB 한도 회피).
+    const claimed = await claimUploadedPhotos(session.userId, form.get("photoPaths"));
+    if (!claimed.ok) {
+      return NextResponse.json({ error: claimed.error }, { status: 400 });
     }
+    photos.push(...claimed.photos);
     if (photos.length === 0 && !userMessage) {
       return NextResponse.json(
         { error: "메시지나 사진이 필요해요" },

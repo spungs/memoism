@@ -7,6 +7,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { deleteImage, getObjectSize, saveImage } from "@/lib/storage";
 import { assertStorageQuota, STORAGE_FULL_MSG } from "@/lib/storage/quota";
+import { claimUploadedPhotos } from "@/lib/storage/uploaded";
 import { reembedDiaryWithFragments } from "./fragment-embed";
 import { deleteUnreferencedImages } from "./image-cleanup";
 import { diaryCreatedAtForDateKey, kstDateKey } from "./kst";
@@ -21,7 +22,7 @@ import {
 } from "./schemas";
 
 // MIG-3 정식판:
-//   - 다중 이미지(상한은 일기당 10장 고정, 티어 무관 — limits.ts) 처리. DiaryImage 1:N 생성.
+//   - 다중 이미지(요청당 상한, 티어 무관 — limits.ts) 처리. DiaryImage 1:N 생성.
 //   - source 필드 세팅 ("manual" | "auto_a" | "auto_b" | "auto_c").
 //   - 두 가지 입력 경로:
 //     A) "직접 작성" — formData.image[] = File[] → 서버에서 saveImage 호출
@@ -200,11 +201,14 @@ export async function createDiaryAction(
   // 같은 경로가 두 번 오면 DiaryImage 두 행이 한 파일을 가리키게 된다 — 중복부터 없앤다(점검 H8).
   const preuploaded =
     parsedPaths && parsedPaths.length > 0 ? [...new Set(parsedPaths)] : null;
-  const files = preuploaded
-    ? []
-    : formData
-        .getAll("image")
-        .filter((f): f is File => f instanceof File && f.size > 0);
+  // 직접 작성: 브라우저가 버킷에 직접 올린 사진(imagePaths). 검증된 바이트를 File로 받아
+  // 아래 업로드 루프를 그대로 탄다(saveImage가 다시 올리지 않고 경로만 돌려준다).
+  let files: File[] = [];
+  if (!preuploaded) {
+    const claimed = await claimUploadedPhotos(session.userId, formData.get("imagePaths"));
+    if (!claimed.ok) return { ok: false, fieldErrors: { image: claimed.error } };
+    files = claimed.photos;
+  }
 
   // 개수 상한은 티어와 무관한 고정값. 초과분을 조용히 버리지 않고 이유를 알린다.
   if ((preuploaded?.length ?? files.length) > MAX_IMAGES_PER_REQUEST) {
@@ -474,9 +478,10 @@ export async function updateDiaryAction(
 
   // 새로 추가된 사진 저장 — createDiaryAction과 동일한 File→saveImage 경로.
   // orderIndex는 기존 최대값 다음부터 이어 붙인다(기존 사진 순서 보존).
-  const newFiles = formData
-    .getAll("image")
-    .filter((f): f is File => f instanceof File && f.size > 0);
+  // 브라우저가 버킷에 직접 올린 사진(imagePaths). 저장 루프는 createDiaryAction과 같다.
+  const claimed = await claimUploadedPhotos(session.userId, formData.get("imagePaths"));
+  if (!claimed.ok) return { ok: false, fieldErrors: { image: claimed.error } };
+  const newFiles: File[] = claimed.photos;
   if (newFiles.length > 0) {
     // 요청당 상한만 본다. 일기 총량은 용량 쿼터가 지킨다(로드맵 확정 결정).
     if (newFiles.length > MAX_IMAGES_PER_REQUEST) {

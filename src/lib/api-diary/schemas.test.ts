@@ -148,13 +148,13 @@ describe("parseSaveForm", () => {
     expect(parseSaveForm(form({ foldNoteIds: many }), now)).toEqual({ ok: false, error: msg });
   });
 
-  it("사진 10장 초과는 거부", () => {
-    const eleven = Array.from({ length: 11 }, photo);
-    expect(parseSaveForm(form({ photos: eleven }), now)).toEqual({
+  it("사진 20장 초과는 거부", () => {
+    const over = Array.from({ length: 21 }, photo);
+    expect(parseSaveForm(form({ photos: over }), now)).toEqual({
       ok: false,
-      error: "사진은 한 번에 10장까지 보낼 수 있어요",
+      error: "사진은 한 번에 20장까지 보낼 수 있어요",
     });
-    expect(parseSaveForm(form({ photos: eleven.slice(0, 10) }), now).ok).toBe(true);
+    expect(parseSaveForm(form({ photos: over.slice(0, 20) }), now).ok).toBe(true);
   });
 
   it("File이 아닌 photos 항목은 무시", () => {

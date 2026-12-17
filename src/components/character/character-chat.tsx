@@ -16,6 +16,7 @@ import { SettingsLink } from "@/components/nav/settings-link";
 import { extractExif, exifToWire } from "@/lib/diary/exif";
 import { compressImages } from "@/lib/diary/image-compress";
 import { MAX_IMAGES_PER_REQUEST } from "@/lib/diary/limits";
+import { DirectUploadError, uploadPhotosDirect } from "@/lib/storage/direct-upload";
 import { dateKeyLabel } from "@/lib/diary/kst";
 import { dateKeyInZone, shiftDateKey, todayKeyInZone } from "@/lib/tz";
 import { useDeviceTimeZone } from "@/lib/tz-client";
@@ -514,9 +515,11 @@ export function CharacterChat({
         // EXIF는 **압축 전에** 뽑는다 — 압축하면 메타데이터가 날아간다.
         const metas = await Promise.all(photos.map((p) => extractExif(p.file)));
         const files = await compressImages(photos.map((p) => p.file));
+        // 사진은 버킷에 직접 올리고 경로만 보낸다(본문 4.5MB 한도 회피).
+        const photoPaths = await uploadPhotosDirect(files);
         const fd = new FormData();
         fd.set("message", text);
-        for (const f of files) fd.append("photo", f);
+        fd.set("photoPaths", JSON.stringify(photoPaths));
         fd.set("exifs", JSON.stringify(metas.map(exifToWire)));
         res = await fetch("/api/chat", { method: "POST", body: fd });
       } else {
@@ -572,8 +575,12 @@ export function CharacterChat({
           relatedDiaries: data.relatedDiaries,
         },
       ]);
-    } catch {
-      setError("메이가 잠시 응답하지 못했어요. 잠시 후 다시 시도해주세요.");
+    } catch (e) {
+      setError(
+        e instanceof DirectUploadError
+          ? e.message
+          : "메이가 잠시 응답하지 못했어요. 잠시 후 다시 시도해주세요.",
+      );
       rollback();
     } finally {
       setSending(false);

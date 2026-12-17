@@ -15,6 +15,7 @@ import {
 } from "@/lib/diary/exif";
 import { compressImage } from "@/lib/diary/image-compress";
 import { MAX_IMAGES_PER_REQUEST } from "@/lib/diary/limits";
+import { DirectUploadError, uploadPhotosDirect } from "@/lib/storage/direct-upload";
 import { MAX_AI_INPUT_CONTENT_LENGTH } from "@/lib/diary/schemas";
 import { DiaryAiActions } from "./diary-ai-actions";
 import {
@@ -500,6 +501,16 @@ export function DiaryForm({ mode, diaryId, initial }: DiaryFormProps) {
     startTransition(async () => {
       try {
         const { compressed, exifs } = await buildExifsAndCompress();
+        // 사진은 버킷에 직접 올리고 경로만 보낸다 — Server Action 본문 한도(4MB)를 피한다.
+        let imagePaths: string[];
+        try {
+          imagePaths = await uploadPhotosDirect(compressed);
+        } catch (e) {
+          setSubmitError(
+            e instanceof DirectUploadError ? e.message : "사진을 올리지 못했어요. 작성한 내용은 그대로 있으니 잠시 후 다시 저장해주세요.",
+          );
+          return;
+        }
 
         const fd = new FormData();
         fd.set("title", trimmedTitle);
@@ -507,7 +518,7 @@ export function DiaryForm({ mode, diaryId, initial }: DiaryFormProps) {
         fd.set("source", "manual");
         fd.set("mood", mood);
         fd.set("date", date);
-        for (const f of compressed) fd.append("image", f);
+        fd.set("imagePaths", JSON.stringify(imagePaths));
         fd.set("exifs", JSON.stringify(exifs.map(exifToWire)));
 
         if (mode === "edit") {
@@ -581,8 +592,19 @@ export function DiaryForm({ mode, diaryId, initial }: DiaryFormProps) {
       const draftDate =
         date === today && dateKeys.length > 0 ? [...dateKeys].sort()[0] : date;
 
+      let photoPaths: string[];
+      try {
+        photoPaths = await uploadPhotosDirect(compressed, ac.signal);
+      } catch (e) {
+        if (e instanceof DirectUploadError) {
+          setAiError(e.message);
+          return;
+        }
+        throw e; // 취소(AbortError)·네트워크는 아래 공통 처리
+      }
+
       const fd = new FormData();
-      for (const f of compressed) fd.append("photo", f);
+      fd.set("photoPaths", JSON.stringify(photoPaths));
       fd.set("exifs", JSON.stringify(exifs.map(exifToWire)));
       if (content.trim()) fd.set("text", content.trim());
       // 서버가 그날 일기가 이미 있는지 본다 — 있으면 합쳐서 제자리에서 정리한다(점검 M5).
